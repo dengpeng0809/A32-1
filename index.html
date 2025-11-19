@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>堵剂屏蔽压差计算与水侵量估算</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+    }
+    body {
+      font-family: "Segoe UI", Arial, sans-serif;
+      margin: 0;
+      padding: 0 1.5rem 3rem;
+      line-height: 1.5;
+      background: #f5f7fa;
+      color: #222;
+    }
+    header {
+      padding: 1.5rem 0 0.5rem;
+    }
+    h1 {
+      margin: 0.2rem 0 0.5rem;
+      font-size: 1.6rem;
+    }
+    section {
+      background: #fff;
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin-top: 1rem;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.06);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 0.75rem 1rem;
+    }
+    label {
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+    input, textarea, button, select {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 0.5rem 0.65rem;
+      border-radius: 8px;
+      border: 1px solid #cdd3dd;
+      font-size: 0.95rem;
+      margin-top: 0.25rem;
+    }
+    input:focus, textarea:focus, button:focus, select:focus {
+      outline: 2px solid #2a70ff44;
+      border-color: #2a70ff;
+    }
+    textarea {
+      min-height: 170px;
+      font-family: "SFMono-Regular", Consolas, Monaco, monospace;
+      resize: vertical;
+    }
+    button {
+      background: linear-gradient(135deg, #2a70ff, #4bc0c8);
+      color: #fff;
+      cursor: pointer;
+      border: none;
+      font-weight: 700;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+    button:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 8px 18px rgba(42,112,255,0.28);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+      font-size: 0.9rem;
+    }
+    th, td {
+      border: 1px solid #e1e6ef;
+      padding: 0.4rem 0.5rem;
+      text-align: center;
+    }
+    th {
+      background: #f0f4fb;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    .table-wrapper {
+      max-height: 420px;
+      overflow: auto;
+      border: 1px solid #e1e6ef;
+      border-radius: 10px;
+      margin-top: 0.5rem;
+    }
+    .flex {
+      display: flex;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .badge {
+      display: inline-block;
+      background: #eef3ff;
+      color: #1a4fd9;
+      padding: 0.25rem 0.5rem;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      margin-left: 0.3rem;
+    }
+    canvas {
+      background: #fff;
+      border: 1px solid #e1e6ef;
+      border-radius: 12px;
+      padding: 0.5rem;
+    }
+    .note {
+      font-size: 0.9rem;
+      color: #4b5563;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>堵剂屏蔽压差计算与水侵量估算</h1>
+    <p class="note">在一页内完成基础参数输入、井史数据粘贴、逐时刻能量分解与水侵量计算，并可导出曲线数据。</p>
+  </header>
+
+  <section id="base-params">
+    <h2>1) 基础参数（可用方括号内的参考值，按需修改）</h2>
+    <div class="grid">
+      <div>
+        <label>地层原始油气量 N (m³) <span class="badge">[1.0e7]</span></label>
+        <input type="number" id="param-n" value="10000000" step="100000" />
+      </div>
+      <div>
+        <label>原始油体积系数 B<sub>oi</sub> (RB/STB) <span class="badge">[1.20]</span></label>
+        <input type="number" id="param-boi" value="1.2" step="0.01" />
+      </div>
+      <div>
+        <label>原始气体体积系数 B<sub>gi</sub> (RB/SCM) <span class="badge">[0.0050]</span></label>
+        <input type="number" id="param-bgi" value="0.005" step="0.0001" />
+      </div>
+      <div>
+        <label>地层压缩系数 c<sub>p</sub> (1/MPa) <span class="badge">[1.0e-4]</span></label>
+        <input type="number" id="param-cp" value="0.0001" step="0.00001" />
+      </div>
+      <div>
+        <label>地层水压缩系数 c<sub>w</sub> (1/MPa) <span class="badge">[3.0e-4]</span></label>
+        <input type="number" id="param-cw" value="0.0003" step="0.00001" />
+      </div>
+      <div>
+        <label>气顶比 m (气帽体积/油藏体积) <span class="badge">[0.20]</span></label>
+        <input type="number" id="param-m" value="0.2" step="0.01" />
+      </div>
+      <div>
+        <label>初始含水饱和度 s<sub>we</sub> <span class="badge">[0.20]</span></label>
+        <input type="number" id="param-swe" value="0.2" step="0.01" />
+      </div>
+      <div>
+        <label>初始溶解气油比 R<sub>si</sub> (m³/m³) <span class="badge">[60]</span></label>
+        <input type="number" id="param-rsi" value="60" step="1" />
+      </div>
+      <div>
+        <label>地层水体积系数 B<sub>w</sub> (RB/STB) <span class="badge">[1.02]</span></label>
+        <input type="number" id="param-bw" value="1.02" step="0.01" />
+      </div>
+      <div>
+        <label>初始地层压力 p<sub>i</sub> (MPa) <span class="badge">[70]</span></label>
+        <input type="number" id="param-pi" value="70" step="0.1" />
+      </div>
+      <div>
+        <label>每点默认油体积系数 B<sub>o</sub> (RB/STB) <span class="badge">[1.20]</span></label>
+        <input type="number" id="param-bo-default" value="1.2" step="0.01" />
+      </div>
+      <div>
+        <label>每点默认气体体积系数 B<sub>g</sub> (RB/SCM) <span class="badge">[0.0060]</span></label>
+        <input type="number" id="param-bg-default" value="0.006" step="0.0001" />
+      </div>
+      <div>
+        <label>每点默认溶解气油比 R<sub>s</sub> (m³/m³) <span class="badge">[50]</span></label>
+        <input type="number" id="param-rs-default" value="50" step="1" />
+      </div>
+      <div>
+        <label>累计注水量 W<sub>inj</sub> (m³，若分点输入则忽略) <span class="badge">[0]</span></label>
+        <input type="number" id="param-winj" value="0" step="10" />
+      </div>
+    </div>
+    <p class="note">提示：方括号内为可替换的参考值，后续计算时会自动带入，用户可直接修改。</p>
+  </section>
+
+  <section id="data-input">
+    <h2>2) 井史数据粘贴区</h2>
+    <p class="note">支持制表符/逗号分隔。若某列缺失可留空。列顺序：日期、日产油、日产水、日产气、累计注气、累计产油、累计产水、累计产气、水气比、气油比、含水、流压、原油密度、地面粘度。</p>
+    <textarea id="history-data"></textarea>
+    <div class="flex" style="margin-top:0.6rem;">
+      <button id="load-sample">填入示例数据</button>
+      <button id="parse-data">解析并计算</button>
+    </div>
+  </section>
+
+  <section id="calculation-detail">
+    <h2>3) 逐时间点数据校核</h2>
+    <p class="note">可对每行的 B<sub>o</sub>/B<sub>g</sub>/R<sub>s</sub>/W<sub>inj</sub> 进行微调，调整后自动重新计算。</p>
+    <div class="table-wrapper">
+      <table id="result-table">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="charts">
+    <h2>4) 能量分量与水侵量曲线</h2>
+    <div class="flex" style="margin-bottom:0.75rem;">
+      <button id="download-data">下载计算结果 (CSV)</button>
+    </div>
+    <canvas id="energy-chart" height="220"></canvas>
+  </section>
+
+  <script>
+    const sampleData = `日期\t日产油量\t日产水量\t日产气量\t累计注气量\t累计产油量\t累计产水量\t累计产气量\t水气比\t气油比\t含水\t流压\t原油密度\t地面粘度
+2022-09-15\t49.2838067\t94.7\t4094\t\t49.76936\t95\t4094\t\t\t70\t69.156\t0.8238\t
+2024-08-18\t54.6349664\t0.5\t18849\t\t68615.51\t315\t10938143\t\t\t1.1\t67.277216\t0.8238\t0.24
+2024-08-19\t53.5542747\t0.6\t18521\t\t68668.35\t315\t10956664\t\t\t1.4\t67.270405\t0.8238\t0.24
+2024-08-20\t52.2334294\t2\t18899\t\t68721.18\t317\t10975563\t\t\t4.34\t67.263584\t0.8238\t0.24`;
+
+    const tableHead = document.querySelector('#result-table thead');
+    const tableBody = document.querySelector('#result-table tbody');
+    const chartCtx = document.getElementById('energy-chart').getContext('2d');
+    let chart;
+    let rows = [];
+
+    document.getElementById('load-sample').addEventListener('click', () => {
+      document.getElementById('history-data').value = sampleData;
+    });
+
+    document.getElementById('parse-data').addEventListener('click', () => {
+      parseAndRender();
+    });
+
+    function parseAndRender() {
+      const raw = document.getElementById('history-data').value.trim();
+      if (!raw) {
+        alert('请先粘贴井史数据');
+        return;
+      }
+      const lines = raw.split(/\n+/);
+      const dataLines = lines.filter((l, idx) => idx !== 0 || !/日期/.test(l));
+      rows = dataLines.map(line => line.split(/[\t,]+/)).filter(c => c.length > 1).map(cols => ({
+        date: cols[0] || '',
+        qo: +cols[1] || 0,
+        qw: +cols[2] || 0,
+        qg: +cols[3] || 0,
+        ginj: +cols[4] || 0,
+        Np: +cols[5] || 0,
+        Wp: +cols[6] || 0,
+        Gp: +cols[7] || 0,
+        wgr: cols[8] || '',
+        gor: cols[9] || '',
+        fw: cols[10] || '',
+        p: +cols[11] || 0,
+        oilDensity: +cols[12] || 0,
+        mu: +cols[13] || 0,
+        Bo: +document.getElementById('param-bo-default').value,
+        Bg: +document.getElementById('param-bg-default').value,
+        Rs: +document.getElementById('param-rs-default').value,
+        Winj: +document.getElementById('param-winj').value
+      }));
+      renderTable();
+      updateCalculations();
+    }
+
+    function renderTable() {
+      tableHead.innerHTML = `
+        <tr>
+          <th>日期</th>
+          <th>累计产油 Np</th>
+          <th>累计产水 Wp</th>
+          <th>累计产气 Gp</th>
+          <th>流压 p</th>
+          <th>B<sub>o</sub></th>
+          <th>B<sub>g</sub></th>
+          <th>R<sub>s</sub></th>
+          <th>W<sub>inj</sub></th>
+          <th>弹性能</th>
+          <th>地层压缩能</th>
+          <th>水膨胀能</th>
+          <th>气体弹性能</th>
+          <th>溶解气脱气能</th>
+          <th>注水能</th>
+          <th>水侵量 W<sub>e</sub></th>
+        </tr>`;
+      tableBody.innerHTML = '';
+      rows.forEach((row, idx) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${row.date}</td>
+          <td>${row.Np.toFixed(3)}</td>
+          <td>${row.Wp.toFixed(3)}</td>
+          <td>${row.Gp.toFixed(3)}</td>
+          <td>${row.p.toFixed(3)}</td>
+          <td><input type="number" step="0.001" value="${row.Bo}" data-idx="${idx}" data-field="Bo"></td>
+          <td><input type="number" step="0.0001" value="${row.Bg}" data-idx="${idx}" data-field="Bg"></td>
+          <td><input type="number" step="0.1" value="${row.Rs}" data-idx="${idx}" data-field="Rs"></td>
+          <td><input type="number" step="0.1" value="${row.Winj}" data-idx="${idx}" data-field="Winj"></td>
+          <td class="calc" data-field="elasticOil"></td>
+          <td class="calc" data-field="formationComp"></td>
+          <td class="calc" data-field="waterExpansion"></td>
+          <td class="calc" data-field="gasElastic"></td>
+          <td class="calc" data-field="solutionGas"></td>
+          <td class="calc" data-field="waterInjection"></td>
+          <td class="calc" data-field="waterInflux"></td>
+        `;
+        tableBody.appendChild(tr);
+      });
+      tableBody.querySelectorAll('input').forEach(input => {
+        input.addEventListener('change', (e) => {
+          const idx = +e.target.dataset.idx;
+          const field = e.target.dataset.field;
+          rows[idx][field] = +e.target.value;
+          updateCalculations();
+        });
+      });
+    }
+
+    function updateCalculations() {
+      const N = +document.getElementById('param-n').value;
+      const Boi = +document.getElementById('param-boi').value;
+      const Bgi = +document.getElementById('param-bgi').value;
+      const cp = +document.getElementById('param-cp').value;
+      const cw = +document.getElementById('param-cw').value;
+      const m = +document.getElementById('param-m').value;
+      const swe = +document.getElementById('param-swe').value;
+      const Rsi = +document.getElementById('param-rsi').value;
+      const Bw = +document.getElementById('param-bw').value;
+      const pi = +document.getElementById('param-pi').value;
+
+      rows = rows.map(r => {
+        const deltaP = Math.max(pi - r.p, 0);
+        const Rp = r.Np > 0 ? r.Gp / r.Np : 0;
+        const elasticOil = N * (r.Bo - Boi);
+        const formationComp = N * Boi * ((1 + m) * cp * deltaP) / (1 - swe);
+        const waterExpansion = N * Boi * ((1 + m) * swe * cw * deltaP) / (1 - swe);
+        const gasElastic = N * Boi * (m * (r.Bg / Bgi - 1));
+        const solutionGas = N * (Rsi - r.Rs) * r.Bg;
+        const waterInjection = r.Winj * Bw;
+        const producedOilGas = r.Np * (r.Bo + (Rp - r.Rs) * r.Bg);
+        const producedWater = r.Wp * Bw;
+        const rhs = elasticOil + formationComp + waterExpansion + gasElastic + solutionGas + waterInjection;
+        const waterInflux = producedOilGas + producedWater - rhs;
+        return {
+          ...r,
+          deltaP,
+          Rp,
+          elasticOil,
+          formationComp,
+          waterExpansion,
+          gasElastic,
+          solutionGas,
+          waterInjection,
+          producedOilGas,
+          producedWater,
+          waterInflux
+        };
+      });
+      refreshTableValues();
+      refreshChart();
+    }
+
+    function refreshTableValues() {
+      const calcFields = ['elasticOil','formationComp','waterExpansion','gasElastic','solutionGas','waterInjection','waterInflux'];
+      const rowsDom = tableBody.querySelectorAll('tr');
+      rows.forEach((row, idx) => {
+        const cells = rowsDom[idx].querySelectorAll('.calc');
+        cells.forEach(cell => {
+          const field = cell.dataset.field;
+          cell.textContent = (row[field] || 0).toFixed(3);
+        });
+      });
+    }
+
+    function refreshChart() {
+      const labels = rows.map(r => r.date);
+      const datasets = [
+        { label: '弹性能', data: rows.map(r => r.elasticOil), borderColor: '#2563eb', backgroundColor: '#2563eb33' },
+        { label: '地层压缩能', data: rows.map(r => r.formationComp), borderColor: '#f97316', backgroundColor: '#f9731633' },
+        { label: '水膨胀能', data: rows.map(r => r.waterExpansion), borderColor: '#22c55e', backgroundColor: '#22c55e33' },
+        { label: '气体弹性能', data: rows.map(r => r.gasElastic), borderColor: '#a855f7', backgroundColor: '#a855f733' },
+        { label: '溶解气脱气能', data: rows.map(r => r.solutionGas), borderColor: '#14b8a6', backgroundColor: '#14b8a633' },
+        { label: '注水能', data: rows.map(r => r.waterInjection), borderColor: '#64748b', backgroundColor: '#64748b33' },
+        { label: '计算水侵量 We', data: rows.map(r => r.waterInflux), borderColor: '#ef4444', backgroundColor: '#ef444433' }
+      ];
+      if (chart) {
+        chart.data.labels = labels;
+        chart.data.datasets = datasets;
+        chart.update();
+      } else {
+        chart = new Chart(chartCtx, {
+          type: 'line',
+          data: { labels, datasets },
+          options: {
+            responsive: true,
+            interaction: { mode: 'nearest', intersect: false },
+            plugins: {
+              legend: { position: 'bottom' },
+              tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(3)}` } }
+            },
+            scales: {
+              x: { ticks: { autoSkip: true, maxRotation: 45, minRotation: 45 } },
+              y: { title: { display: true, text: '体积/能量 (同一单位制)' } }
+            }
+          }
+        });
+      }
+    }
+
+    document.getElementById('download-data').addEventListener('click', () => {
+      if (!rows.length) {
+        alert('请先计算数据');
+        return;
+      }
+      const header = ['日期','Np','Wp','Gp','p','Bo','Bg','Rs','Winj','弹性能','地层压缩能','水膨胀能','气体弹性能','溶解气脱气能','注水能','水侵量'];
+      const csv = [header.join(',')].concat(rows.map(r => [
+        r.date, r.Np, r.Wp, r.Gp, r.p, r.Bo, r.Bg, r.Rs, r.Winj,
+        r.elasticOil, r.formationComp, r.waterExpansion, r.gasElastic, r.solutionGas, r.waterInjection, r.waterInflux
+      ].join(','))).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'water-influx-results.csv';
+      link.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // 初始填充示例
+    document.getElementById('history-data').value = sampleData;
+    parseAndRender();
+  </script>
+</body>
+</html>
